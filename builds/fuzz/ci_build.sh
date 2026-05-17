@@ -4,10 +4,28 @@
 set -e
 set -x
 
+# libsodium is a third-party dependency, not the code under test. Building it
+# with coverage instrumentation only adds thousands of unreachable crypto
+# lines to the libzmq coverage denominator (most of libsodium is not used by
+# ZMTP CURVE), which makes the libzmq coverage figure meaningless. Strip only
+# the coverage-mapping flags for the dependency; sanitizer flags (ASan/UBSan)
+# are deliberately kept so bugs reachable through libsodium are still caught.
+strip_coverage() {
+  echo "$1" | sed -E \
+    -e 's/-fprofile-instr-generate//g' \
+    -e 's/-fcoverage-mapping//g' \
+    -e 's/-fprofile-arcs//g' \
+    -e 's/-ftest-coverage//g'
+}
+SODIUM_CFLAGS="$(strip_coverage "${CFLAGS:-}")"
+SODIUM_CXXFLAGS="$(strip_coverage "${CXXFLAGS:-}")"
+
 cd "${SRC}/libsodium"
 DO_NOT_UPDATE_CONFIG_SCRIPTS=1 ./autogen.sh
-./configure --disable-shared --prefix=/install_prefix --disable-asm
-make -j$(nproc) V=1 install DESTDIR=/tmp/zmq_install_dir
+CFLAGS="$SODIUM_CFLAGS" CXXFLAGS="$SODIUM_CXXFLAGS" \
+  ./configure --disable-shared --prefix=/install_prefix --disable-asm
+CFLAGS="$SODIUM_CFLAGS" CXXFLAGS="$SODIUM_CXXFLAGS" \
+  make -j$(nproc) V=1 install DESTDIR=/tmp/zmq_install_dir
 
 cd "${SRC}/libzmq"
 ./autogen.sh
